@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Registro y calificaciones</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 1000px; margin: 30px auto; padding: 0 16px; }
+    form { display: grid; gap: 10px; grid-template-columns: repeat(3, 1fr); }
+    input, select, button { padding: 10px; font-size: 1rem; }
+    button { cursor: pointer; }
+    table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+    th, td { border: 1px solid #ccc; padding: 8px; text-align: left; }
+    th { background: #f1f1f1; }
+    .acciones { margin-top: 12px; display: flex; gap: 10px; align-items: center; }
+    #estado { color: #0056b3; font-size: 0.9rem; }
+    @media (max-width: 650px) {
+      form { grid-template-columns: 1fr; }
+      table { font-size: 0.85rem; }
+    }
+  </style>
+</head>
+<body>
+  <h1>Registro de alumnos y calificaciones</h1>
+
+  <form id="formulario">
+    <input id="matricula" placeholder="Matrícula" required>
+    <input id="grupo" placeholder="Grupo" required>
+    <input id="materia" placeholder="Materia" required>
+    <input id="nombre" placeholder="Nombre" required>
+    <input id="apellido" placeholder="Apellido" required>
+
+    <select id="sexo" required>
+      <option value="">Selecciona sexo</option>
+      <option>F</option>
+      <option>M</option>
+      <option>Otro</option>
+    </select>
+
+    <input id="puntosObtenidos" type="number" min="0" step="0.01" placeholder="Puntos obtenidos" required>
+    <input id="puntosMaximos" type="number" min="0.01" step="0.01" placeholder="Puntos posibles" required>
+
+    <button type="submit">Guardar alumno</button>
+  </form>
+
+  <div class="acciones">
+    <button type="button" id="borrarTodo">Borrar todos los registros</button>
+    <span id="estado"></span>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Matrícula</th><th>Grupo</th><th>Materia</th>
+        <th>Nombre</th><th>Apellido</th><th>Sexo</th>
+        <th>Puntos</th><th>Resultado</th><th></th>
+      </tr>
+    </thead>
+    <tbody id="lista"></tbody>
+  </table>
+
+  <script>
+    const formulario = document.querySelector("#formulario");
+    const lista = document.querySelector("#lista");
+    const estado = document.querySelector("#estado");
+
+    function setEstado(texto) {
+      estado.textContent = texto;
+    }
+
+    // Cargar registros desde Vercel + Postgres
+    async function cargarAlumnos() {
+      setEstado("Cargando datos...");
+      try {
+        const res = await fetch("/api/alumnos");
+        const alumnos = await res.json();
+        if (!res.ok) throw new Error(alumnos.error || "Error al cargar");
+
+        lista.replaceChildren();
+
+        alumnos.forEach(alumno => {
+          const fila = document.createElement("tr");
+          const obtenidos = Number(alumno.puntos_obtenidos);
+          const maximos = Number(alumno.puntos_maximos);
+          const porcentaje = maximos > 0 ? (obtenidos / maximos) * 100 : 0;
+
+          const datos = [
+            alumno.matricula,
+            alumno.grupo,
+            alumno.materia,
+            alumno.nombre,
+            alumno.apellido,
+            alumno.sexo,
+            `${obtenidos} / ${maximos}`,
+            `${porcentaje.toFixed(2)}%`
+          ];
+
+          datos.forEach(valor => {
+            const celda = document.createElement("td");
+            celda.textContent = valor;
+            fila.appendChild(celda);
+          });
+
+          const celdaAccion = document.createElement("td");
+          const boton = document.createElement("button");
+          boton.textContent = "Eliminar";
+          boton.type = "button";
+          boton.onclick = async () => {
+            setEstado("Eliminando...");
+            await fetch(`/api/alumnos?matricula=${encodeURIComponent(alumno.matricula)}`, {
+              method: "DELETE"
+            });
+            cargarAlumnos();
+          };
+          celdaAccion.appendChild(boton);
+          fila.appendChild(celdaAccion);
+          lista.appendChild(fila);
+        });
+
+        setEstado("");
+      } catch (err) {
+        setEstado("Error: " + err.message);
+      }
+    }
+
+    // Guardar nuevo registro en la base de datos
+    formulario.addEventListener("submit", async evento => {
+      evento.preventDefault();
+
+      const puntosObtenidos = Number(document.querySelector("#puntosObtenidos").value);
+      const puntosMaximos = Number(document.querySelector("#puntosMaximos").value);
+
+      if (puntosMaximos <= 0 || puntosObtenidos < 0 || puntosObtenidos > puntosMaximos) {
+        alert("Revisa los puntos: los obtenidos no pueden superar los posibles.");
+        return;
+      }
+
+      const alumno = {
+        matricula: document.querySelector("#matricula").value.trim(),
+        grupo: document.querySelector("#grupo").value.trim(),
+        materia: document.querySelector("#materia").value.trim(),
+        nombre: document.querySelector("#nombre").value.trim(),
+        apellido: document.querySelector("#apellido").value.trim(),
+        sexo: document.querySelector("#sexo").value,
+        puntosObtenidos,
+        puntosMaximos
+      };
+
+      setEstado("Guardando...");
+      try {
+        const res = await fetch("/api/alumnos", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(alumno)
+        });
+
+        const data = await res.json();
+        if (!res.ok) {
+          alert(data.error || "Error al guardar");
+          setEstado("");
+          return;
+        }
+
+        formulario.reset();
+        cargarAlumnos();
+      } catch (err) {
+        alert("Error de conexión: " + err.message);
+        setEstado("");
+      }
+    });
+
+    // Borrar todos los registros
+    document.querySelector("#borrarTodo").addEventListener("click", async () => {
+      if (confirm("¿Quieres borrar todos los registros de la base de datos?")) {
+        setEstado("Borrando todo...");
+        await fetch("/api/alumnos?borrarTodo=true", { method: "DELETE" });
+        cargarAlumnos();
+      }
+    });
+
+    cargarAlumnos();
+  </script>
+</body>
+</html>
